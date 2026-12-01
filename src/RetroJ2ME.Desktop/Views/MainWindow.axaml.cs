@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private string _selectedDevice = "Nokia 6300";
 
     private Process? _emulatorProcess;
+    private readonly HashSet<int> _emulatorProcessIds = new();
     private GameWindowHost? _gameWindowHost;
 
     public MainWindow()
@@ -377,35 +378,61 @@ public partial class MainWindow : Window
             startInfo.ArgumentList.Add("-jar");
             startInfo.ArgumentList.Add(emulatorPath);
             startInfo.ArgumentList.Add(new Uri(Path.GetFullPath(game.JarPath)).AbsoluteUri);
+            startInfo.ArgumentList.Add("1");
 
             _emulatorProcess = Process.Start(startInfo);
+
             if (_emulatorProcess == null)
             {
                 ShowErrorPage("Launch Failed", "Windows could not start the Java emulator engine.");
                 return;
             }
 
+            int rootProcessId = _emulatorProcess.Id;
+            _emulatorProcessIds.Add(rootProcessId);
+
             bool embedded = false;
-            for (int attempt = 0; attempt < 120; attempt++)
+
+            for (int attempt = 0; attempt < 150; attempt++)
             {
-                if (_emulatorProcess.HasExited)
+                var currentProcessIds = GameWindowHost.GetProcessTreeIds(rootProcessId);
+                _emulatorProcessIds.UnionWith(currentProcessIds);
+
+                foreach (int processId in currentProcessIds)
                 {
-                    ShowErrorPage("Emulator Closed", "The Java emulator exited before its game window could be embedded.");
-                    StopEmulator();
-                    return;
+                    try
+                    {
+                        using Process candidate = Process.GetProcessById(processId);
+
+                        if (candidate.HasExited)
+                            continue;
+
+                        candidate.Refresh();
+
+                        IntPtr gameWindow = candidate.MainWindowHandle;
+
+                        if (gameWindow == IntPtr.Zero)
+                            gameWindow = GameWindowHost.FindVisibleWindowForProcess(processId);
+
+                        if (gameWindow != IntPtr.Zero && _gameWindowHost?.IsNativeHostReady == true)
+                        {
+                            if (_gameWindowHost.EmbedWindow(gameWindow))
+                            {
+                                embedded = true;
+                                break;
+                            }
+                        }
+                    }
+                    catch (ArgumentException)
+                    {
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
                 }
 
-                _emulatorProcess.Refresh();
-                IntPtr gameWindow = _emulatorProcess.MainWindowHandle;
-                if (gameWindow == IntPtr.Zero)
-                    gameWindow = GameWindowHost.FindVisibleWindowForProcess(_emulatorProcess.Id);
-
-                if (gameWindow != IntPtr.Zero && _gameWindowHost?.IsNativeHostReady == true)
-                {
-                    embedded = _gameWindowHost.EmbedWindow(gameWindow);
-                    if (embedded)
-                        break;
-                }
+                if (embedded)
+                    break;
 
                 await Task.Delay(100);
             }
@@ -415,7 +442,7 @@ public partial class MainWindow : Window
                 StopEmulator();
                 ShowErrorPage(
                     "Unable to Embed Game",
-                    "RetroJ2ME could not find the FreeJ2ME game window. Check that the bundled emulator can launch this JAR.");
+                    "RetroJ2ME could not find a game window in the original or replacement Java processes.");
                 return;
             }
 
@@ -428,7 +455,6 @@ public partial class MainWindow : Window
             ShowErrorPage("Game Launch Failed", ex.ToString());
         }
     }
-
     private void ShowGamePlayer(GameInfo game)
     {
         SetHeader(game.Name, "Running inside RetroJ2ME");
@@ -486,22 +512,43 @@ public partial class MainWindow : Window
         try
         {
             _gameWindowHost?.DetachWindow();
+
             if (_emulatorProcess != null)
             {
-                if (!_emulatorProcess.HasExited)
-                    _emulatorProcess.Kill(entireProcessTree: true);
-                _emulatorProcess.Dispose();
-                _emulatorProcess = null;
+                _emulatorProcessIds.Add(_emulatorProcess.Id);
+
+                foreach (int processId in GameWindowHost.GetProcessTreeIds(_emulatorProcess.Id))
+                    _emulatorProcessIds.Add(processId);
+            }
+
+            foreach (int processId in _emulatorProcessIds.ToArray())
+            {
+                try
+                {
+                    using Process process = Process.GetProcessById(processId);
+
+                    if (!process.HasExited)
+                        process.Kill(entireProcessTree: true);
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
             }
         }
         catch
         {
-            _emulatorProcess = null;
         }
-
-        _gameWindowHost = null;
+        finally
+        {
+            _emulatorProcess?.Dispose();
+            _emulatorProcess = null;
+            _emulatorProcessIds.Clear();
+            _gameWindowHost = null;
+        }
     }
-
     // DEVICE PROFILES
     // =========================================================
 

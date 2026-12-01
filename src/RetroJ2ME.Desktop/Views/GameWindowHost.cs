@@ -91,6 +91,63 @@ public sealed class GameWindowHost : NativeControlHost
         return found;
     }
 
+    public static System.Collections.Generic.HashSet<int> GetProcessTreeIds(int rootProcessId)
+    {
+        var processIds = new System.Collections.Generic.HashSet<int> { rootProcessId };
+        var parentByProcess = new System.Collections.Generic.Dictionary<int, int>();
+        IntPtr snapshot = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
+
+        if (snapshot == new IntPtr(-1))
+            return processIds;
+
+        try
+        {
+            var entry = new ProcessEntry32
+            {
+                Size = (uint)Marshal.SizeOf<ProcessEntry32>()
+            };
+
+            if (Process32First(snapshot, ref entry))
+            {
+                do
+                {
+                    parentByProcess[(int)entry.ProcessId] = (int)entry.ParentProcessId;
+                }
+                while (Process32Next(snapshot, ref entry));
+            }
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+
+        bool changed;
+        do
+        {
+            changed = false;
+
+            foreach (var process in parentByProcess)
+            {
+                if (processIds.Contains(process.Value) && processIds.Add(process.Key))
+                    changed = true;
+            }
+        }
+        while (changed);
+
+        return processIds;
+    }
+
+    public static IntPtr FindVisibleWindowForProcessTree(int rootProcessId)
+    {
+        foreach (int processId in GetProcessTreeIds(rootProcessId))
+        {
+            IntPtr window = FindVisibleWindowForProcess(processId);
+            if (window != IntPtr.Zero)
+                return window;
+        }
+
+        return IntPtr.Zero;
+    }
     public bool EmbedWindow(IntPtr gameWindow)
     {
         if (_hostHandle == IntPtr.Zero || gameWindow == IntPtr.Zero || !IsWindow(gameWindow))
@@ -153,7 +210,23 @@ public sealed class GameWindowHost : NativeControlHost
             SwpNoZOrder | SwpNoActivate | SwpShowWindow);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    private const uint Th32csSnapProcess = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry32
+    {
+        public uint Size;
+        public uint Usage;
+        public uint ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId;
+        public uint Threads;
+        public uint ParentProcessId;
+        public int BasePriority;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string ExeFile;
+    }
     private struct NativeRect
     {
         public int Left;
@@ -213,6 +286,20 @@ public sealed class GameWindowHost : NativeControlHost
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hwnd);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
+
+    [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? moduleName);
 }
