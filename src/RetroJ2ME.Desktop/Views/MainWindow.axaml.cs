@@ -391,6 +391,8 @@ public partial class MainWindow : Window
 
                 _emulatorProcess.Refresh();
                 IntPtr gameWindow = _emulatorProcess.MainWindowHandle;
+                if (gameWindow == IntPtr.Zero)
+                    gameWindow = GameWindowHost.FindVisibleWindowForProcess(_emulatorProcess.Id);
 
                 if (gameWindow != IntPtr.Zero && _gameWindowHost?.IsNativeHostReady == true)
                 {
@@ -614,7 +616,7 @@ public partial class MainWindow : Window
             "Removing a game from the library does not delete its JAR file."));
 
         panel.Children.Add(CreateInfo(
-            "Emulator engine settings will be available after integration."));
+            "Java games run inside the RetroJ2ME player window."));
 
         PageHost.Content = new ScrollViewer
         {
@@ -650,7 +652,7 @@ public partial class MainWindow : Window
             "Built with C#, .NET 10 and Avalonia UI."));
 
         panel.Children.Add(CreateInfo(
-            "The emulator engine is not yet integrated."));
+            "FreeJ2ME-Plus runs as the embedded Java ME engine inside the RetroJ2ME player."));
 
         panel.Children.Add(CreateInfo(
             "Version 0.1 - Development Build"));
