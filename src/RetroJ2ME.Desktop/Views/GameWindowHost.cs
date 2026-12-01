@@ -73,6 +73,24 @@ public sealed class GameWindowHost : NativeControlHost
         base.DestroyNativeControlCore(control);
     }
 
+    public static IntPtr FindVisibleWindowForProcess(int processId)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out uint ownerProcessId);
+            if (ownerProcessId == (uint)processId && IsWindowVisible(window))
+            {
+                found = window;
+                return false;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        return found;
+    }
+
     public bool EmbedWindow(IntPtr gameWindow)
     {
         if (_hostHandle == IntPtr.Zero || gameWindow == IntPtr.Zero || !IsWindow(gameWindow))
@@ -143,6 +161,19 @@ public sealed class GameWindowHost : NativeControlHost
         public int Right;
         public int Bottom;
     }
+
+    private delegate bool EnumWindowsCallback(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateWindowEx(
