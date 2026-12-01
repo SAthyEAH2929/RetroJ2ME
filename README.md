@@ -8,7 +8,7 @@ RetroJ2ME brings the nostalgic era of Java mobile gaming to modern desktop compu
 
 - **Game Library** – Organize and manage your J2ME games.
 - **JAR Import** – Import Java ME games using `.jar` files.
-- **Integrated Emulator** – Launch games using FreeJ2ME-Plus.
+- **Embedded Game Player** – Play games inside the RetroJ2ME window using the FreeJ2ME-Plus engine.
 - **Device Profiles** – Explore classic mobile device profiles.
 - **Recently Played** – Access your recently launched games.
 - **Settings** – Configure your emulator experience.
