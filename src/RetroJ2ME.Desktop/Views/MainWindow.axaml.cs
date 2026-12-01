@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -31,6 +32,9 @@ public partial class MainWindow : Window
     private readonly List<GameInfo> _games = new();
 
     private string _selectedDevice = "Nokia 6300";
+
+    private Process? _emulatorProcess;
+    private GameWindowHost? _gameWindowHost;
 
     public MainWindow()
     {
@@ -156,7 +160,7 @@ public partial class MainWindow : Window
             Padding = new Thickness(18, 9)
         };
 
-        launchButton.Click += (_, _) => LaunchGame(game);
+        launchButton.Click += async (_, _) => await LaunchGameAsync(game);
 
         var removeButton = new Button
         {
@@ -325,33 +329,21 @@ public partial class MainWindow : Window
     // GAME LAUNCH
     // =========================================================
 
-    private void LaunchGame(GameInfo game)
+    private async Task LaunchGameAsync(GameInfo game)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(game.JarPath) ||
-                !File.Exists(game.JarPath))
+            StopEmulator();
+
+            if (string.IsNullOrWhiteSpace(game.JarPath) || !File.Exists(game.JarPath))
             {
-                ShowErrorPage(
-                    "Game Not Found",
-                    "The original JAR file could not be found:\n" +
-                    game.JarPath);
+                ShowErrorPage("Game Not Found", "The original JAR file could not be found:\n" + game.JarPath);
                 return;
             }
 
             string baseDirectory = AppContext.BaseDirectory;
-
-            string javaPath = Path.Combine(
-                baseDirectory,
-                "runtime",
-                "jdk-21.0.13+9-jre",
-                "bin",
-                "java.exe");
-
-            string emulatorPath = Path.Combine(
-                baseDirectory,
-                "Emulator",
-                "freej2me_plus.jar");
+            string javaPath = Path.Combine(baseDirectory, "runtime", "jdk-21.0.13+9-jre", "bin", "java.exe");
+            string emulatorPath = Path.Combine(baseDirectory, "Emulator", "freej2me_plus.jar");
 
             if (!File.Exists(javaPath))
             {
@@ -365,28 +357,57 @@ public partial class MainWindow : Window
                 return;
             }
 
-            string gameUrl = "file:////" + game.JarPath;
+            ShowGamePlayer(game);
 
-            var startInfo = new System.Diagnostics.ProcessStartInfo
+            var startInfo = new ProcessStartInfo
             {
                 FileName = javaPath,
                 WorkingDirectory = Path.GetDirectoryName(emulatorPath)!,
                 UseShellExecute = false,
-                CreateNoWindow = false
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
             };
 
             startInfo.ArgumentList.Add("-jar");
             startInfo.ArgumentList.Add(emulatorPath);
-            startInfo.ArgumentList.Add(gameUrl);
+            startInfo.ArgumentList.Add(new Uri(Path.GetFullPath(game.JarPath)).AbsoluteUri);
 
-            var emulatorProcess =
-                System.Diagnostics.Process.Start(startInfo);
-
-            if (emulatorProcess == null)
+            _emulatorProcess = Process.Start(startInfo);
+            if (_emulatorProcess == null)
             {
+                ShowErrorPage("Launch Failed", "Windows could not start the Java emulator engine.");
+                return;
+            }
+
+            bool embedded = false;
+            for (int attempt = 0; attempt < 120; attempt++)
+            {
+                if (_emulatorProcess.HasExited)
+                {
+                    ShowErrorPage("Emulator Closed", "The Java emulator exited before its game window could be embedded.");
+                    StopEmulator();
+                    return;
+                }
+
+                _emulatorProcess.Refresh();
+                IntPtr gameWindow = _emulatorProcess.MainWindowHandle;
+
+                if (gameWindow != IntPtr.Zero && _gameWindowHost?.IsNativeHostReady == true)
+                {
+                    embedded = _gameWindowHost.EmbedWindow(gameWindow);
+                    if (embedded)
+                        break;
+                }
+
+                await Task.Delay(100);
+            }
+
+            if (!embedded)
+            {
+                StopEmulator();
                 ShowErrorPage(
-                    "Launch Failed",
-                    "Windows could not start the emulator.");
+                    "Unable to Embed Game",
+                    "RetroJ2ME could not find the FreeJ2ME game window. Check that the bundled emulator can launch this JAR.");
                 return;
             }
 
@@ -395,9 +416,80 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            StopEmulator();
             ShowErrorPage("Game Launch Failed", ex.ToString());
         }
     }
+
+    private void ShowGamePlayer(GameInfo game)
+    {
+        SetHeader(game.Name, "Running inside RetroJ2ME");
+
+        var root = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            Margin = new Thickness(18)
+        };
+
+        var toolbar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            Margin = new Thickness(0, 0, 0, 12),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+
+        var backButton = new Button
+        {
+            Content = "← Back to Library",
+            Padding = new Thickness(16, 9),
+            Background = Brush.Parse("#263247"),
+            Foreground = Brushes.White
+        };
+        backButton.Click += (_, _) =>
+        {
+            StopEmulator();
+            ShowLibrary();
+        };
+
+        toolbar.Children.Add(backButton);
+        toolbar.Children.Add(CreateInfo("Game display is hosted by RetroJ2ME."));
+
+        _gameWindowHost = new GameWindowHost
+        {
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            MinHeight = 240
+        };
+
+        root.Children.Add(toolbar);
+        Grid.SetRow(_gameWindowHost, 1);
+        root.Children.Add(_gameWindowHost);
+
+        PageHost.Content = root;
+    }
+
+    private void StopEmulator()
+    {
+        try
+        {
+            _gameWindowHost?.DetachWindow();
+            if (_emulatorProcess != null)
+            {
+                if (!_emulatorProcess.HasExited)
+                    _emulatorProcess.Kill(entireProcessTree: true);
+                _emulatorProcess.Dispose();
+                _emulatorProcess = null;
+            }
+        }
+        catch
+        {
+            _emulatorProcess = null;
+        }
+
+        _gameWindowHost = null;
+    }
+
     // DEVICE PROFILES
     // =========================================================
 
@@ -528,6 +620,12 @@ public partial class MainWindow : Window
         {
             Content = panel
         };
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        StopEmulator();
+        base.OnClosed(e);
     }
 
     // =========================================================
