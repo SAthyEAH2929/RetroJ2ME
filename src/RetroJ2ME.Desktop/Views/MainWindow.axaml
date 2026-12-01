@@ -114,8 +114,8 @@
                                    Foreground="#8B9BB4"
                                    FontWeight="Bold"/>
 
-                        <TextBlock Text="● Engine not connected"
-                                   Foreground="#F59E0B"
+                        <TextBlock Text="● Embedded game player"
+                                   Foreground="#34D399"
                                    FontSize="11"/>
                     </StackPanel>
                 </Border>
