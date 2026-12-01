@@ -429,7 +429,11 @@ public partial class MainWindow : Window
 
         var root = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowDefinitions = new RowDefinitions
+            {
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Star)
+            },
             Margin = new Thickness(18)
         };
 
