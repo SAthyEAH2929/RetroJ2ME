@@ -50,31 +50,37 @@ public partial class MainWindow : Window
 
     private void Library_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         ShowLibrary();
     }
 
     private async void Import_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         await ImportGamesAsync();
     }
 
     private void Devices_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         ShowDevices();
     }
 
     private void Recent_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         ShowRecent();
     }
 
     private void Settings_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         ShowSettings();
     }
 
     private void About_Click(object? sender, RoutedEventArgs e)
     {
+        StopEmulator();
         ShowAbout();
     }
 
